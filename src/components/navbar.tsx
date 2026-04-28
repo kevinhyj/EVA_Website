@@ -31,6 +31,17 @@ export function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isLightSection, setIsLightSection] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const showGetStarted = pathname === "/";
+
+  const handleGetStarted = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    const scrollFn = (window as Window & { __heroScrollToContent?: () => void }).__heroScrollToContent;
+    if (scrollFn) {
+      scrollFn();
+    } else {
+      document.getElementById("features")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
 
   const handleDesignClick = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -99,7 +110,7 @@ export function Navbar() {
     }
   }, []);
 
-  const isDesignPage = pathname.startsWith("/design") || pathname.startsWith("/rna");
+  const isDesignPage = pathname.startsWith("/rna");
 
   useMotionValueEvent(scrollY, "change", (latest) => {
     setIsScrolled(latest > 50);
@@ -245,18 +256,20 @@ export function Navbar() {
             )} />
           </Link>
           */}
-          {/* Get Started Button */}
-          <Link
-            href="/design"
-            className="relative px-5 py-2 rounded-full font-medium text-sm overflow-hidden group"
-          >
-            <div className="absolute inset-0 bg-gradient-to-r from-primary to-secondary rounded-full" />
-            <div className="absolute inset-0 bg-gradient-to-r from-primary to-secondary rounded-full blur opacity-50 group-hover:opacity-75 transition-opacity" />
-            <span className="relative text-white flex items-center gap-2">
-              Get Started
-              <Rocket className="w-4 h-4" />
-            </span>
-          </Link>
+          {showGetStarted && (
+            <button
+              type="button"
+              onClick={handleGetStarted}
+              className="relative px-5 py-2 rounded-full font-medium text-sm overflow-hidden group cursor-pointer"
+            >
+              <div className="absolute inset-0 bg-gradient-to-r from-primary to-secondary rounded-full" />
+              <div className="absolute inset-0 bg-gradient-to-r from-primary to-secondary rounded-full blur opacity-50 group-hover:opacity-75 transition-opacity" />
+              <span className="relative text-white flex items-center gap-2">
+                Get Started
+                <Rocket className="w-4 h-4" />
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Mobile Menu Button */}
@@ -385,21 +398,26 @@ export function Navbar() {
                 </motion.div>
               );
             })}
-            <motion.div
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: navLinks.length * 0.1 }}
-              className="px-6 pt-4"
-            >
-              <Link
-                href="/design"
-                className="flex items-center justify-center gap-2 w-full py-3 rounded-full bg-gradient-to-r from-primary to-secondary text-white font-medium"
-                onClick={() => setIsMobileMenuOpen(false)}
+            {showGetStarted && (
+              <motion.div
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: navLinks.length * 0.1 }}
+                className="px-6 pt-4"
               >
-                <Rocket className="w-5 h-5" />
-                Get Started
-              </Link>
-            </motion.div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    handleGetStarted(e);
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className="flex items-center justify-center gap-2 w-full py-3 rounded-full bg-gradient-to-r from-primary to-secondary text-white font-medium cursor-pointer"
+                >
+                  <Rocket className="w-5 h-5" />
+                  Get Started
+                </button>
+              </motion.div>
+            )}
           </nav>
         </motion.div>
       )}

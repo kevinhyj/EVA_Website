@@ -22,6 +22,7 @@ interface SavedSession {
   topK: number;
   maxLength: number;
   mode: string;
+  direction?: "forward" | "reverse";
   rnaTypeId: string;
   timestamp: number;
 }
@@ -45,6 +46,7 @@ export default function RNADesignPage({ rnaType }: Props) {
     topK?: number;
     maxLength?: number;
     mode?: string;
+    direction?: "forward" | "reverse";
     taxid?: number;
   } | null>(null);
   const [prefillResult, setPrefillResult] = useState<SavedResult | null>(null);
@@ -83,6 +85,7 @@ export default function RNADesignPage({ rnaType }: Props) {
             topK: session.topK,
             maxLength: session.maxLength,
             mode: session.mode,
+            direction: session.direction,
             taxid: session.taxid,
           });
           fetchResult(session.id, session.mode, rnaType.id);

@@ -1,82 +1,51 @@
-# dependencies
-/node_modules
-/.pnp
+# Dependencies
+node_modules/
+.pnp
 .pnp.*
 .yarn/*
 !.yarn/patches
 !.yarn/plugins
 !.yarn/releases
 !.yarn/versions
-# testing
-/coverage
 
-# next.js
-/.next/
-/out/
+# Next.js build output
+.next/
+out/
+build/
 
-# production
-/build
-
-# misc
-.DS_Store
-*.pem
-
-# images
-*.jpg
-*.jpeg
-*.JPG
-*.JPEG
-*.png
-*.PNG
-*.svg
-*.SVG
-*.webp
-*.WEBP
-*.ico
-*.gif
-
-# runtime data
+# Runtime and generated data
 /data/
-
-# logs
+coverage/
+logs/
+*.log
 nohup.out
-
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
-
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
-.vercel
-
-# typescript
 *.tsbuildinfo
-next-env.d.ts
 
-# IDE
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Vercel
+.vercel/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
 .idea/
 .vscode/
 *.swp
 *.swo
 *~
 
-# OS
-.DS_Store
-Thumbs.db
+# Python cache from local tooling
+__pycache__/
+*.py[cod]
 
-# Logs
-logs/
-*.log
-
-# Optional: local config
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
-24000279_evabio.net_nginx.zip
+# Local archives and backups
 *.bak
+*.tmp
+24000279_evabio.net_nginx.zip

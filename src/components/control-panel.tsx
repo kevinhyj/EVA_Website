@@ -17,15 +17,60 @@ import {
   Square,
   Loader2,
   Scissors,
+  TrendingUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { RNAType } from "@/data/rnaTypes";
 import { SPECIES_TAXID_MAP } from "@/data/rnaTypes";
 
 /* ------------------------------------------------------------------ */
+/*  Score Quality Helper                                                */
+/* ------------------------------------------------------------------ */
+type ScoreQuality = 'excellent' | 'good' | 'fair' | 'poor';
+
+function getScoreQuality(score: number | null | undefined): ScoreQuality {
+  if (score === null || score === undefined) return 'poor';
+  if (score >= -0.5) return 'excellent';   // 非常高的分数
+  if (score >= -1.0) return 'good';         // 好的分数
+  if (score >= -2.0) return 'fair';         // 一般的分数
+  return 'poor';                              // 较差的分数
+}
+
+function getScoreColor(quality: ScoreQuality): { bg: string; text: string; border: string; label: string } {
+  switch (quality) {
+    case 'excellent':
+      return { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', label: 'Excellent' };
+    case 'good':
+      return { bg: 'bg-green-50', text: 'text-green-700', border: 'border-green-200', label: 'Good' };
+    case 'fair':
+      return { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200', label: 'Fair' };
+    case 'poor':
+      return { bg: 'bg-red-50', text: 'text-red-700', border: 'border-red-200', label: 'Poor' };
+  }
+}
+
+function ScoreBadge({ score }: { score: number | null | undefined }) {
+  const quality = getScoreQuality(score);
+  const colors = getScoreColor(quality);
+  return (
+    <span className={cn(
+      "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border",
+      colors.bg, colors.text, colors.border
+    )}>
+      {quality === 'excellent' && <Sparkles className="w-3 h-3" />}
+      {quality === 'good' && <Check className="w-3 h-3" />}
+      {quality === 'fair' && <TrendingUp className="w-3 h-3" />}
+      {quality === 'poor' && <AlertCircle className="w-3 h-3" />}
+      {colors.label}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /*  Types                                                              */
 /* ------------------------------------------------------------------ */
-type ClmSubMode = "clm-generate" | "clm-score";
+type ClmSubMode = "clm-generate" | "clm-evolution";
+type GenerationDirection = "forward" | "reverse";
 
 interface Props {
   rnaType: RNAType;
@@ -37,6 +82,7 @@ interface Props {
     topK?: number;
     maxLength?: number;
     mode?: string;
+    direction?: GenerationDirection;
     taxid?: number;
   } | null;
   prefillResult?: {
@@ -54,6 +100,26 @@ interface Props {
 const MAX_SEQ_LEN = 10_000;
 const SESSION_KEY_CLM = (id: string) => `eva_task_clm_${id}`;
 const SESSION_KEY_GLM = (id: string) => `eva_task_glm_${id}`;
+const CLM_EXAMPLES = [
+  {
+    label: "Balanced seed",
+    sequence: "AUGGCUACGUAGCUAUGCUAGCUAGC",
+  },
+  {
+    label: "GC-rich seed",
+    sequence: "GGCAUCGGCUAGCGCGUAUCGGCCGAUCGC",
+  },
+] as const;
+const GLM_EXAMPLES = [
+  {
+    label: "Single mask",
+    sequence: "AUGGCUAUGCUA<mask>GCUACGAUCGGA",
+  },
+  {
+    label: "Multi mask",
+    sequence: "AUGGCUA<mask>GCUACGAU<mask>CCGAUUGC",
+  },
+] as const;
 
 /* Helper: random AUGC sequence */
 function randomSeq(len: number): string {
@@ -72,6 +138,7 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
   const [clmSequence, setClmSequence] = useState("");
   const [clmSeqError, setClmSeqError] = useState("");
   const [clmMaxLength, setClmMaxLength] = useState(1000);
+  const [generationDirection, setGenerationDirection] = useState<GenerationDirection>("forward");
   const [clmResultSeq, setClmResultSeq] = useState("");
   const [clmResultScore, setClmResultScore] = useState<number | null>(null);
   const [clmTaskStatus, setClmTaskStatus] = useState<"idle" | "running" | "completed" | "error">("idle");
@@ -83,9 +150,22 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
   const [glmSeqError, setGlmSeqError] = useState("");
   const [glmResultSeq, setGlmResultSeq] = useState("");
   const [glmResultScore, setGlmResultScore] = useState<number | null>(null);
+  const [glmInfilledRegions, setGlmInfilledRegions] = useState<string[]>([]);
   const [glmTaskStatus, setGlmTaskStatus] = useState<"idle" | "running" | "completed" | "error">("idle");
   const [glmTaskMessage, setGlmTaskMessage] = useState("");
   const [glmProgress, setGlmProgress] = useState<{ nucleotides: number; max_length: number } | null>(null);
+
+  /* ---- Evolution state ---- */
+  const [evoIterations, setEvoIterations] = useState(10);
+  const [evoMutationsPerIter, setEvoMutationsPerIter] = useState(2);
+  const [evoBeamWidth, setEvoBeamWidth] = useState(10);
+  const [evoOutputCount, setEvoOutputCount] = useState(5);
+  const [evoTInit, setEvoTInit] = useState(1.0);
+  const [evoTMin, setEvoTMin] = useState(0.01);
+  const [evoCoolingRate, setEvoCoolingRate] = useState(0.95);
+  const [evoMfeWeight, setEvoMfeWeight] = useState(0.1);
+  const [evoLocalScoring, setEvoLocalScoring] = useState(true);
+  const [evoResults, setEvoResults] = useState<Array<{sequence: string; score: number; mfe: number; length: number}>>([]);
 
   /* ---- Shared state ---- */
   const [species, setSpecies] = useState("");
@@ -99,8 +179,6 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const glmTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const glmEditorRef = useRef<HTMLDivElement>(null);
-  const isUpdatingRef = useRef(false);
   const taxidInputRef = useRef<HTMLInputElement>(null);
   const clmTimerRef = useRef<NodeJS.Timeout | null>(null);
   const glmTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -136,6 +214,9 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
       if (prefillSettings.temperature !== undefined) setTemperature(prefillSettings.temperature);
       if (prefillSettings.topK !== undefined) setTopK(prefillSettings.topK);
       if (prefillSettings.maxLength !== undefined) setClmMaxLength(prefillSettings.maxLength);
+      if (prefillSettings.direction === "forward" || prefillSettings.direction === "reverse") {
+        setGenerationDirection(prefillSettings.direction);
+      }
       if (prefillSettings.taxid !== undefined) {
         setTaxid(prefillSettings.taxid);
         setTaxidInput(String(prefillSettings.taxid));
@@ -185,6 +266,9 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
             setClmTaskStatus("running");
             setClmTaskMessage("Task running...");
             setClmMaxLength(stored.maxLength || 1000);
+            if (stored.direction === "forward" || stored.direction === "reverse") {
+              setGenerationDirection(stored.direction);
+            }
             setClmMode(stored.mode || "clm-generate");
             if (stored.sequence) setClmSequence(stored.sequence);
             if (stored.temperature !== undefined) setTemperature(stored.temperature);
@@ -421,7 +505,7 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
   /* ---- CLM run ---- */
   const handleClmRun = async () => {
     if (clmTaskStatus === "running") return; // guard: already running
-    if (clmMode === "clm-score" && !clmSequence.trim()) return;
+    if (clmMode === "clm-evolution" && !clmSequence.trim()) return;
     if (clmSeqError) return;
 
     clmCancelledRef.current = false;
@@ -432,7 +516,7 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
     setClmTaskStatus("running");
     setClmTaskMessage("Submitting task...");
 
-    const taskType = clmMode === "clm-generate" ? "generate" : "scoring";
+    const taskType = clmMode === "clm-generate" ? "generate" : "evolution";
     const payload: any = {
       task_type: taskType,
       rna_type: rnaType.id,
@@ -440,7 +524,23 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
     if (clmSequence.trim()) payload.sequence = clmSequence;
     if (species) payload.species = species;
     if (taxid) payload.taxid = taxid;
-    payload.parameters = { temperature, top_k: topK, max_length: clmMaxLength };
+
+    if (clmMode === "clm-generate") {
+      payload.parameters = { temperature, top_k: topK, max_length: clmMaxLength, direction: generationDirection };
+    } else {
+      // Evolution parameters
+      payload.parameters = {
+        iterations: evoIterations,
+        mutations_per_iter: evoMutationsPerIter,
+        beam_width: evoBeamWidth,
+        output_count: evoOutputCount,
+        T_init: evoTInit,
+        T_min: evoTMin,
+        cooling_rate: evoCoolingRate,
+        mfe_weight: evoMfeWeight,
+        local_scoring: evoLocalScoring,
+      };
+    }
 
     try {
       const res = await fetch("/api/task/submit", {
@@ -461,6 +561,7 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
         taskId: task_id,
         mode: clmMode,
         sequence: clmSequence,
+        direction: generationDirection,
         temperature,
         topK,
         maxLength: clmMaxLength,
@@ -490,18 +591,34 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
 
           if (data.status === "completed") {
             const result = data.result || {};
-            let seq = "";
-            if (result.sequence) {
-              const lines = result.sequence.split("\n");
-              seq = lines.length > 1 ? lines.slice(1).join("") : result.sequence;
+
+            if (clmMode === "clm-evolution" && result.candidates) {
+              // Evolution mode: show multiple candidates
+              const candidates = result.candidates || [];
+              setEvoResults(candidates);
+              if (candidates.length > 0) {
+                setClmResultSeq(candidates[0].sequence || "");
+                setClmResultScore(candidates[0].score ?? null);
+              }
+            } else {
+              // Generate/scoring mode: show single result
+              let seq = "";
+              if (result.sequence) {
+                const lines = result.sequence.split("\n");
+                seq = lines.length > 1 ? lines.slice(1).join("") : result.sequence;
+              } else if (result.best_sequence) {
+                seq = result.best_sequence;
+              }
+              let score: number | null = null;
+              if (result.score !== undefined) score = result.score;
+              else if (result.perplexity !== undefined) score = result.perplexity;
+              else if (result.best_score !== undefined) score = result.best_score;
+              setClmResultSeq(seq);
+              setClmResultScore(score);
             }
-            let score: number | null = null;
-            if (result.score !== undefined) score = result.score;
-            else if (result.perplexity !== undefined) score = result.perplexity;
+
             setClmTaskStatus("completed");
             setClmTaskMessage("Task completed");
-            setClmResultSeq(seq);
-            setClmResultScore(score);
             setClmProgress(null);
             clmTaskIdRef.current = null;
             sessionStorage.removeItem(SESSION_KEY_CLM(rnaType.id));
@@ -584,6 +701,7 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
     glmResumedRef.current = false;
     setGlmResultSeq("");
     setGlmResultScore(null);
+    setGlmInfilledRegions([]);
     setGlmProgress(null);
     setGlmTaskStatus("running");
     setGlmTaskMessage("Submitting task...");
@@ -649,10 +767,16 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
             let score: number | null = null;
             if (result.score !== undefined) score = result.score;
             else if (result.perplexity !== undefined) score = result.perplexity;
+            const regions: string[] = Array.isArray(result.infilled_regions)
+              ? result.infilled_regions
+              : result.infilled_region
+              ? [result.infilled_region]
+              : [];
             setGlmTaskStatus("completed");
             setGlmTaskMessage("Task completed");
             setGlmResultSeq(seq);
             setGlmResultScore(score);
+            setGlmInfilledRegions(regions);
             setGlmProgress(null);
             glmTaskIdRef.current = null;
             sessionStorage.removeItem(SESSION_KEY_GLM(rnaType.id));
@@ -747,20 +871,23 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
     });
   };
 
-  /* ---- insert sequence helper for GLM ---- */
-  const insertSequence = (seq: string) => {
-    const ta = glmTextareaRef.current;
-    if (!ta) return;
-    const start = ta.selectionStart;
-    const end = ta.selectionEnd;
-    const before = glmSequence.slice(0, start);
-    const after = glmSequence.slice(end);
-    const newSeq = before + seq + after;
-    setGlmSequence(newSeq);
-    validateGlmSeq(newSeq);
+  const loadClmExample = (seq: string) => {
+    setClmSequence(seq);
+    validateClmSeq(seq);
     requestAnimationFrame(() => {
-      ta.focus();
-      ta.setSelectionRange(start + seq.length, start + seq.length);
+      textareaRef.current?.focus();
+      const len = seq.length;
+      textareaRef.current?.setSelectionRange(len, len);
+    });
+  };
+
+  const loadGlmExample = (seq: string) => {
+    setGlmSequence(seq);
+    validateGlmSeq(seq);
+    requestAnimationFrame(() => {
+      glmTextareaRef.current?.focus();
+      const len = seq.length;
+      glmTextareaRef.current?.setSelectionRange(len, len);
     });
   };
 
@@ -831,20 +958,55 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
             )}
 
             {/* Score */}
-            {score !== null && (
-              <div className="flex items-center gap-3 p-3 bg-blue-50 rounded-xl border border-blue-100">
-                <span className="text-sm font-semibold text-slate-600">Quality Score</span>
-                <div className="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                  <motion.div
-                    className="h-full rounded-full bg-gradient-to-r from-blue-500 to-blue-600"
-                    initial={{ width: 0 }}
-                    animate={{ width: `${Math.min(100, score * 100)}%` }}
-                    transition={{ duration: 1, ease: "easeOut" }}
-                  />
+            {score !== null && (() => {
+              // Log-likelihood is negative; typical range roughly -10 to 0.
+              // Clamp to [-10, 0] and map to [0, 1] so higher score → wider bar.
+              const LL_MIN = -10;
+              const LL_MAX = 0;
+              const pct = Math.max(0, Math.min(100,
+                ((score - LL_MIN) / (LL_MAX - LL_MIN)) * 100
+              ));
+              // Color: red (poor) → yellow (ok) → green (good)
+              const barColor =
+                pct >= 70 ? "from-emerald-400 to-emerald-500" :
+                pct >= 40 ? "from-amber-400 to-amber-500" :
+                            "from-red-400 to-red-500";
+              const labelColor =
+                pct >= 70 ? "text-emerald-600" :
+                pct >= 40 ? "text-amber-600" :
+                            "text-red-500";
+              const quality =
+                pct >= 70 ? "Good" :
+                pct >= 40 ? "Fair" :
+                            "Low";
+              return (
+                <div className="p-3 bg-blue-50 rounded-xl border border-blue-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <TrendingUp className="w-3.5 h-3.5 text-blue-500" />
+                      <span className="text-sm font-semibold text-slate-600">Log-likelihood</span>
+                      <span className="text-xs text-slate-400">(higher is better)</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className={`text-xs font-semibold ${labelColor}`}>{quality}</span>
+                      <span className="text-sm font-mono font-bold text-blue-600">{score.toFixed(4)}</span>
+                    </div>
+                  </div>
+                  <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
+                    <motion.div
+                      className={`h-full rounded-full bg-gradient-to-r ${barColor}`}
+                      initial={{ width: 0 }}
+                      animate={{ width: `${pct}%` }}
+                      transition={{ duration: 0.8, ease: "easeOut" }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-xs text-slate-400">
+                    <span>≤ −10</span>
+                    <span>0</span>
+                  </div>
                 </div>
-                <span className="text-sm font-mono font-bold text-blue-600">{score.toFixed(4)}</span>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Sequence */}
             {seq && (
@@ -909,10 +1071,10 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
               <Sparkles className="w-3 h-3" /> De novo Design
             </button>
             <button
-              onClick={() => { if (clmTaskStatus !== "running") { setClmMode("clm-score"); setClmResultSeq(""); setClmResultScore(null); setClmTaskStatus("idle"); setClmProgress(null); }}}
+              onClick={() => { if (clmTaskStatus !== "running") { setClmMode("clm-evolution"); setClmResultSeq(""); setClmResultScore(null); setClmTaskStatus("idle"); setClmProgress(null); }}}
               className={cn(
                 "flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-all",
-                clmMode === "clm-score" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                clmMode === "clm-evolution" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700"
               )}
             >
               <FlaskConical className="w-3 h-3" /> Directed Evolution
@@ -922,14 +1084,64 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
           {/* Sequence input */}
           <div>
             <label className="block text-xs font-medium text-slate-500 mb-1">
-              {clmMode === "clm-generate" ? "Seed Sequence" : "Input Sequence"}
+              {clmMode === "clm-generate" ? (generationDirection === "forward" ? "Seed Sequence" : "3' Suffix Sequence") : "Input Sequence"}
               {clmMode === "clm-generate" && <span className="ml-1 text-slate-400">(optional)</span>}
             </label>
+            {clmMode === "clm-generate" && (
+              <div className="flex gap-1 p-0.5 bg-slate-100 rounded-lg mb-2">
+                <button
+                  type="button"
+                  onClick={() => generationDirection !== "forward" && setGenerationDirection("forward")}
+                  disabled={clmTaskStatus === "running"}
+                  className={cn(
+                    "flex-1 py-1.5 px-2 rounded-md text-xs font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50",
+                    generationDirection === "forward" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                  )}
+                  title="Default: generate from the 5' end toward the 3' end"
+                >
+                  5' to 3'
+                </button>
+                <button
+                  type="button"
+                  onClick={() => generationDirection !== "reverse" && setGenerationDirection("reverse")}
+                  disabled={clmTaskStatus === "running"}
+                  className={cn(
+                    "flex-1 py-1.5 px-2 rounded-md text-xs font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50",
+                    generationDirection === "reverse" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                  )}
+                  title="Generate upstream from a provided 3' suffix sequence"
+                >
+                  3' to 5'
+                </button>
+              </div>
+            )}
+            {clmMode === "clm-generate" && (
+              <div className="flex items-center gap-1.5 flex-wrap mb-2">
+                <span className="text-xs text-slate-400 font-medium">Examples:</span>
+                {CLM_EXAMPLES.map((example) => (
+                  <button
+                    key={example.label}
+                    onClick={() => loadClmExample(example.sequence)}
+                    disabled={clmTaskStatus === "running"}
+                    className="px-2 py-0.5 rounded text-xs bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed font-mono"
+                    title={example.sequence}
+                  >
+                    {example.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <textarea
               ref={textareaRef}
               value={clmSequence}
               onChange={(e) => { setClmSequence(e.target.value); validateClmSeq(e.target.value); }}
-              placeholder={clmMode === "clm-generate" ? "Leave blank or enter seed…" : "Enter RNA sequence to score…"}
+              placeholder={
+                clmMode === "clm-generate"
+                  ? generationDirection === "forward"
+                    ? "Default 5' to 3': leave blank or enter a 5' seed prefix..."
+                    : "3' to 5': enter the known 3' suffix to complete upstream..."
+                  : "Enter RNA sequence to score..."
+              }
               rows={3}
               className={cn(
                 "w-full p-2.5 rounded-lg border bg-white resize-none focus:outline-none transition-all text-xs font-mono text-slate-700 placeholder:text-slate-300",
@@ -1037,6 +1249,68 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
                   </div>
                   <input type="range" min={1} max={100} step={1} value={topK} onChange={(e) => setTopK(parseInt(e.target.value))} className="w-full accent-blue-500" />
                 </div>
+
+                {/* Evolution parameters - only show for evolution mode */}
+                {clmMode === "clm-evolution" && (
+                  <>
+                    {/* Iterations */}
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <label className="text-xs font-medium text-slate-500">Iterations</label>
+                        <span className="text-xs font-mono text-blue-500">{evoIterations}</span>
+                      </div>
+                      <input type="range" min={1} max={50} step={1} value={evoIterations} onChange={(e) => setEvoIterations(Number(e.target.value))} className="w-full accent-blue-500" />
+                    </div>
+                    {/* Mutations per iteration */}
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <label className="text-xs font-medium text-slate-500">Mutations/Iteration</label>
+                        <span className="text-xs font-mono text-blue-500">{evoMutationsPerIter}</span>
+                      </div>
+                      <input type="range" min={1} max={10} step={1} value={evoMutationsPerIter} onChange={(e) => setEvoMutationsPerIter(Number(e.target.value))} className="w-full accent-blue-500" />
+                    </div>
+                    {/* Beam width */}
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <label className="text-xs font-medium text-slate-500">Beam Width</label>
+                        <span className="text-xs font-mono text-blue-500">{evoBeamWidth}</span>
+                      </div>
+                      <input type="range" min={1} max={30} step={1} value={evoBeamWidth} onChange={(e) => setEvoBeamWidth(Number(e.target.value))} className="w-full accent-blue-500" />
+                    </div>
+                    {/* Output count */}
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <label className="text-xs font-medium text-slate-500">Output Count</label>
+                        <span className="text-xs font-mono text-blue-500">{evoOutputCount}</span>
+                      </div>
+                      <input type="range" min={1} max={20} step={1} value={evoOutputCount} onChange={(e) => setEvoOutputCount(Number(e.target.value))} className="w-full accent-blue-500" />
+                    </div>
+                    {/* Initial temperature */}
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <label className="text-xs font-medium text-slate-500">Initial Temperature</label>
+                        <span className="text-xs font-mono text-blue-500">{evoTInit}</span>
+                      </div>
+                      <input type="range" min={0.1} max={5.0} step={0.1} value={evoTInit} onChange={(e) => setEvoTInit(Number(e.target.value))} className="w-full accent-blue-500" />
+                    </div>
+                    {/* Cooling rate */}
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <label className="text-xs font-medium text-slate-500">Cooling Rate</label>
+                        <span className="text-xs font-mono text-blue-500">{evoCoolingRate}</span>
+                      </div>
+                      <input type="range" min={0.5} max={0.99} step={0.01} value={evoCoolingRate} onChange={(e) => setEvoCoolingRate(Number(e.target.value))} className="w-full accent-blue-500" />
+                    </div>
+                    {/* MFE weight */}
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <label className="text-xs font-medium text-slate-500">MFE Weight</label>
+                        <span className="text-xs font-mono text-blue-500">{evoMfeWeight}</span>
+                      </div>
+                      <input type="range" min={0} max={1.0} step={0.05} value={evoMfeWeight} onChange={(e) => setEvoMfeWeight(Number(e.target.value))} className="w-full accent-blue-500" />
+                    </div>
+                  </>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -1044,7 +1318,7 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
           {/* Run / Stop button — toggle based on running state */}
           <button
             onClick={clmTaskStatus === "running" ? handleClmStop : handleClmRun}
-            disabled={clmTaskStatus !== "running" && ((clmMode === "clm-score" && !clmSequence.trim()) || !!clmSeqError)}
+            disabled={clmTaskStatus !== "running" && ((clmMode === "clm-evolution" && !clmSequence.trim()) || !!clmSeqError)}
             className={cn(
               "w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all shadow-sm",
               clmTaskStatus === "running"
@@ -1067,6 +1341,112 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
             onDownload={() => downloadFasta(clmResultSeq)}
             progressData={clmProgress}
           />
+
+          {/* Evolution results - multiple candidates */}
+          {clmMode === "clm-evolution" && evoResults.length > 0 && (
+            <div className="space-y-3">
+              {/* Score legend */}
+              <div className="flex items-center gap-4 text-xs text-slate-500 bg-slate-50 p-2 rounded-lg border border-slate-100 flex-wrap">
+                <span className="font-semibold">Score Legend:</span>
+                <span className="flex items-center gap-1">
+                  <span className="inline-block w-3 h-3 rounded-full bg-emerald-500"></span>
+                  Excellent (≥ -0.5)
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="inline-block w-3 h-3 rounded-full bg-green-500"></span>
+                  Good (-0.5 ~ -1.0)
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="inline-block w-3 h-3 rounded-full bg-amber-500"></span>
+                  Fair (-1.0 ~ -2.0)
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="inline-block w-3 h-3 rounded-full bg-red-500"></span>
+                  Poor (&lt; -2.0)
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                <TrendingUp className="w-3.5 h-3.5" />
+                Evolved Sequences ({evoResults.length})
+              </div>
+              {evoResults.map((result, idx) => {
+                const quality = getScoreQuality(result.score);
+                const colors = getScoreColor(quality);
+                return (
+                <div key={idx} className={cn(
+                  "p-3 rounded-xl border space-y-2 transition-all",
+                  "bg-slate-50",
+                  idx === 0 ? "border-emerald-300 ring-1 ring-emerald-100" : colors.border
+                )}>
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className={cn(
+                        "text-xs font-bold px-2 py-0.5 rounded-full",
+                        idx === 0 ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-700"
+                      )}>
+                        #{idx + 1}
+                      </span>
+                      <span className="text-xs text-slate-400">{result.length} nt</span>
+                      {idx === 0 && (
+                        <span className="text-xs bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-medium">Best</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {/* Score with quality badge */}
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-slate-500">Score:</span>
+                        <span className={cn(
+                          "font-mono font-bold text-sm",
+                          quality === 'excellent' ? "text-emerald-600" :
+                          quality === 'good' ? "text-green-600" :
+                          quality === 'fair' ? "text-amber-600" : "text-red-600"
+                        )}>
+                          {result.score?.toFixed(4) ?? 'N/A'}
+                        </span>
+                        <ScoreBadge score={result.score} />
+                      </div>
+                      {/* MFE */}
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-slate-500">MFE:</span>
+                        <span className="font-mono text-xs text-purple-600">
+                          {result.mfe?.toFixed(2) ?? 'N/A'} kcal/mol
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  {/* Color bar based on quality */}
+                  <div className={cn("h-1 rounded-full", idx === 0 ? "bg-emerald-400" : quality === 'excellent' ? "bg-emerald-400" : quality === 'good' ? "bg-green-400" : quality === 'fair' ? "bg-amber-400" : "bg-red-400")}></div>
+                  <div className="font-mono text-xs text-slate-700 bg-white p-2 rounded-lg border border-slate-100 max-h-20 overflow-y-auto break-all">
+                    {result.sequence}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => copyText(result.sequence, () => {})}
+                      className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors"
+                    >
+                      <Copy className="w-3 h-3" />Copy
+                    </button>
+                    <button
+                      onClick={() => downloadFasta(result.sequence)}
+                      className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors"
+                    >
+                      <Download className="w-3 h-3" />FASTA
+                    </button>
+                    <button
+                      onClick={() => {
+                        setClmResultSeq(result.sequence);
+                        setClmResultScore(result.score ?? null);
+                      }}
+                      className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-xs font-medium bg-blue-50 hover:bg-blue-100 text-blue-600 transition-colors border border-blue-200"
+                    >
+                      <TrendingUp className="w-3 h-3" />Use This
+                    </button>
+                  </div>
+                </div>
+              )})}
+            </div>
+          )}
         </div>
         )}
 
@@ -1094,40 +1474,18 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
 
             {/* Template / Quick-insert toolbar */}
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs text-slate-400 font-medium">Templates:</span>
-              {/* Each template: flanking RNA + <mask> + flanking RNA */}
-              <button
-                onClick={() => insertSequence("AUGC<mask>UAGC")}
-                disabled={glmTaskStatus === "running"}
-                title="Small domain scaffold (flanking 4nt each side)"
-                className="px-2 py-0.5 rounded text-xs bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed font-mono"
-              >
-                Small (4+4nt)
-              </button>
-              <button
-                onClick={() => insertSequence("AUGCGAUC<mask>GAUCGCUA")}
-                disabled={glmTaskStatus === "running"}
-                title="Medium domain scaffold (flanking 8nt each side)"
-                className="px-2 py-0.5 rounded text-xs bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed font-mono"
-              >
-                Medium (8+8nt)
-              </button>
-              <button
-                onClick={() => insertSequence("GCGCAGCUAGC<mask>GCUAGCUAGCGC")}
-                disabled={glmTaskStatus === "running"}
-                title="Large domain scaffold (flanking 11nt each side)"
-                className="px-2 py-0.5 rounded text-xs bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed font-mono"
-              >
-                Large (11+11nt)
-              </button>
-              <button
-                onClick={() => insertSequence("GGC<mask>GCC")}
-                disabled={glmTaskStatus === "running"}
-                title="Minimal scaffold (flanking 3nt each side)"
-                className="px-2 py-0.5 rounded text-xs bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed font-mono"
-              >
-                Minimal (3+3nt)
-              </button>
+              <span className="text-xs text-slate-400 font-medium">Examples:</span>
+              {GLM_EXAMPLES.map((example) => (
+                <button
+                  key={example.label}
+                  onClick={() => loadGlmExample(example.sequence)}
+                  disabled={glmTaskStatus === "running"}
+                  title={example.sequence}
+                  className="px-2 py-0.5 rounded text-xs bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed font-mono"
+                >
+                  {example.label}
+                </button>
+              ))}
               {/* Clear button */}
               <button
                 onClick={() => { setGlmSequence(""); setGlmSeqError(""); }}
@@ -1294,6 +1652,35 @@ export function ControlPanel({ rnaType, prefillSequence, prefillSpecies, prefill
             onDownload={() => downloadFasta(glmResultSeq)}
             progressData={glmProgress}
           />
+
+          {/* Designed domain sequences per region */}
+          {glmTaskStatus === "completed" && glmInfilledRegions.length > 0 && (
+            <div className="space-y-2 mt-2">
+              <span className="text-xs font-semibold text-slate-500">
+                Designed domain{glmInfilledRegions.length > 1 ? "s" : ""} ({glmInfilledRegions.length} region{glmInfilledRegions.length > 1 ? "s" : ""})
+              </span>
+              {glmInfilledRegions.map((region, idx) => (
+                <div key={idx} className="space-y-1">
+                  {glmInfilledRegions.length > 1 && (
+                    <span className="text-xs text-slate-400">Region {idx + 1}</span>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 p-2 bg-amber-50 rounded-lg border border-amber-200 font-mono text-xs text-amber-900 break-all leading-relaxed max-h-24 overflow-y-auto">
+                      {region}
+                    </div>
+                    <button
+                      onClick={() => copyText(region, () => {})}
+                      className="flex-shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+                      title="Copy region sequence"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <span className="text-xs text-slate-400">{region.length} nt</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
         )}
       </div>

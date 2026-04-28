@@ -1,6 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
-import { Github, Twitter, Mail } from "lucide-react";
+import { Github, Mail } from "lucide-react";
 
 export function Footer() {
   const currentYear = new Date().getFullYear();
@@ -43,7 +43,7 @@ export function Footer() {
               </li>
               <li>
                 <Link
-                  href="/design"
+                  href="/#features"
                   className="text-sm text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Web Server
@@ -94,7 +94,7 @@ export function Footer() {
               </li>
               <li>
                 <a
-                  href="https://github.com/kevinhyj/EVA1"
+                  href="https://github.com/GENTEL-lab/EVA"
                   className="text-sm text-muted-foreground hover:text-foreground transition-colors"
                 >
                   GitHub Repository
@@ -118,27 +118,18 @@ export function Footer() {
             </h3>
             <div className="flex gap-4">
               <a
-                href="https://github.com/kevinhyj/EVA1"
+                href="https://github.com/GENTEL-lab/EVA"
                 className="p-2 rounded-full bg-muted/50 hover:bg-muted transition-colors"
               >
                 <Github className="w-5 h-5 text-muted-foreground" />
               </a>
               <a
-                href="#"
-                className="p-2 rounded-full bg-muted/50 hover:bg-muted transition-colors"
-              >
-                <Twitter className="w-5 h-5 text-muted-foreground" />
-              </a>
-              <a
-                href="#"
+                href="mailto:huangyanjie@sjtu.edu.cn"
                 className="p-2 rounded-full bg-muted/50 hover:bg-muted transition-colors"
               >
                 <Mail className="w-5 h-5 text-muted-foreground" />
               </a>
             </div>
-            <p className="mt-4 text-sm text-muted-foreground">
-              contact@eva.ai
-            </p>
           </div>
         </div>
 
@@ -149,36 +140,22 @@ export function Footer() {
           </p>
           <div className="flex flex-wrap justify-center items-center gap-8">
             <div className="px-4 py-2 rounded-lg bg-muted/30 text-sm text-muted-foreground">
-              Xi&apos;an Jiaotong University
+              Shanghai Jiao Tong University
             </div>
             <div className="px-4 py-2 rounded-lg bg-muted/30 text-sm text-muted-foreground">
               Fudan University
             </div>
             <div className="px-4 py-2 rounded-lg bg-muted/30 text-sm text-muted-foreground">
-              Shanghai AI Laboratory
+              University of Science and Technology of China
             </div>
           </div>
         </div>
 
         {/* Bottom Bar */}
-        <div className="border-t border-border pt-6 flex flex-col md:flex-row justify-between items-center gap-4">
+        <div className="border-t border-border pt-6 flex justify-center items-center">
           <p className="text-xs text-muted-foreground">
             &copy; {currentYear} EVA. All rights reserved.
           </p>
-          <div className="flex gap-6">
-            <a
-              href="#"
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-            >
-              Privacy Policy
-            </a>
-            <a
-              href="#"
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-            >
-              Terms of Service
-            </a>
-          </div>
         </div>
       </div>
     </footer>

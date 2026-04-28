@@ -13,6 +13,8 @@ interface Props {
 export function VisualizationsShowcase({ rnaType }: Props) {
   const visualizations = rnaType.visualizations ?? [];
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const distributionNote =
+    "Red indicates EVA-generated RNA; blue or green backgrounds indicate natural RNA distributions.";
 
   if (visualizations.length === 0) return null;
 
@@ -61,6 +63,12 @@ export function VisualizationsShowcase({ rnaType }: Props) {
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="px-4 pb-4">
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {distributionNote}
+              </p>
             </div>
           </motion.div>
         ))}
