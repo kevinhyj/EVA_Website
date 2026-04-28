@@ -36,7 +36,7 @@ export function ZeroShotPrediction() {
               <div className="flex flex-col items-center">
                 <div className="w-full aspect-video relative mb-4">
                   <Image
-                    src="/designcase/zero_shot_fitness_ncrna.svg"
+                    src="/designcase/ncrna_performance_y04.svg"
                     alt="SOTA in ncRNA"
                     fill
                     className="object-contain"
@@ -48,7 +48,7 @@ export function ZeroShotPrediction() {
               <div className="flex flex-col items-center">
                 <div className="w-full aspect-video relative mb-4">
                   <Image
-                    src="/designcase/zero_shot_fitness_mrna.svg"
+                    src="/designcase/mrna_performance_5datasets.svg"
                     alt="SOTA in mRNA"
                     fill
                     className="object-contain"

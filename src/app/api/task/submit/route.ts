@@ -5,6 +5,14 @@ const API_BASE_URL = process.env.API_URL || "http://localhost:8001";
 
 export const dynamic = 'force-dynamic';
 
+function getRealIp(request: NextRequest): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0].trim();
+  const realIp = request.headers.get("x-real-ip");
+  if (realIp) return realIp.trim();
+  return "unknown";
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -50,6 +58,8 @@ export async function POST(request: NextRequest) {
     const transformedBody: any = {
       task_type: body.task_type,
       rna_type: body.rna_type,
+      // Forward the real client IP so the backend can store it in visit_logs
+      client_ip: getRealIp(request),
     };
 
     // Add sequence if provided
@@ -79,15 +89,17 @@ export async function POST(request: NextRequest) {
     const hasTopK = body.topK !== undefined || srcParams.top_k !== undefined || srcParams.topK !== undefined;
     const hasMaxLen = body.maxLength !== undefined || srcParams.max_length !== undefined || srcParams.maxLength !== undefined;
 
-    if (hasTemp || hasTopK || hasMaxLen) {
-      transformedBody.parameters = {
-        temperature: body.temperature ?? srcParams.temperature ?? 0.7,
-        top_k: body.topK ?? srcParams.top_k ?? srcParams.topK ?? 50,
-        max_length: body.maxLength ?? srcParams.max_length ?? srcParams.maxLength ?? 200,
-      };
-    } else if (Object.keys(srcParams).length > 0) {
-      // Pass through any other parameters as-is
+    if (hasTemp || hasTopK || hasMaxLen || Object.keys(srcParams).length > 0) {
       transformedBody.parameters = { ...srcParams };
+      if (hasTemp) {
+        transformedBody.parameters.temperature = body.temperature ?? srcParams.temperature ?? 0.7;
+      }
+      if (hasTopK) {
+        transformedBody.parameters.top_k = body.topK ?? srcParams.top_k ?? srcParams.topK ?? 50;
+      }
+      if (hasMaxLen) {
+        transformedBody.parameters.max_length = body.maxLength ?? srcParams.max_length ?? srcParams.maxLength ?? 200;
+      }
     }
 
     // Forward request to backend API

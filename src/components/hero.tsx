@@ -42,7 +42,7 @@ export function Hero() {
     }
   });
 
-  function startAutoScroll() {
+  const startAutoScroll = useCallback(() => {
     if (!heroRef.current || isAutoScrolling.current) return;
     isAutoScrolling.current = true;
     cancelAnimationFrame(autoScrollRaf.current);
@@ -71,7 +71,15 @@ export function Hero() {
     }
 
     autoScrollRaf.current = requestAnimationFrame(step);
-  }
+  }, []);
+
+  // Expose scroll-to-content so Navbar's Get Started button can trigger it
+  useEffect(() => {
+    (window as Window & { __heroScrollToContent?: () => void }).__heroScrollToContent = startAutoScroll;
+    return () => {
+      delete (window as Window & { __heroScrollToContent?: () => void }).__heroScrollToContent;
+    };
+  }, [startAutoScroll]);
 
   // Block native scroll during auto-scroll; allow upward gesture to interrupt.
   useEffect(() => {

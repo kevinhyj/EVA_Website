@@ -30,6 +30,10 @@ export async function POST(request: NextRequest) {
     if (temperature !== undefined) params.temperature = temperature;
     if (topK !== undefined) params.top_k = topK;
     if (maxLength !== undefined) params.max_length = maxLength;
+    if (body.direction === 'forward' || body.direction === 'reverse') params.direction = body.direction;
+    if (body.parameters?.direction === 'forward' || body.parameters?.direction === 'reverse') {
+      params.direction = body.parameters.direction;
+    }
 
     // Transform to backend format
     const transformedBody: any = {
